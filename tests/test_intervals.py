@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from src.evaluation.intervals import build_intervals, conformal_halfwidth, halfwidth_for_lead
+from src.ingestion.weather_client import WeatherClient
 from src.utils.config import settings
 from tests.test_forecast_endpoint import _weather_from
 
@@ -47,7 +48,7 @@ def test_halfwidth_for_lead_lookup():
 
 def test_forecast_includes_clipped_intervals_when_available(synthetic_history, monkeypatch):
     routes = synthetic_history
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
     buckets = {t: {"all": {"lo": 1, "hi": 72, "halfwidth_mw": 1e9}} for t in ("wind_onshore", "wind_offshore", "solar")}
     (settings.MODELS_DIR / "forecast_intervals.json").write_text(json.dumps({"alpha": 0.1, "targets": buckets}))
 
@@ -59,14 +60,14 @@ def test_forecast_includes_clipped_intervals_when_available(synthetic_history, m
 
 def test_forecast_has_no_interval_fields_without_the_file(synthetic_history, monkeypatch):
     routes = synthetic_history
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
     r = routes.get_forecast(hours_ahead=2)[0]
     assert r.interval_confidence is None and r.solar_lower_mw is None
 
 
 def test_dispatch_endpoint_reduces_deviation(synthetic_history, monkeypatch):
     routes = synthetic_history
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
     out = routes.get_dispatch(hours_ahead=24, power_mw=500.0, capacity_mwh=2000.0, round_trip_efficiency=0.9)
     assert len(out["schedule"]) == 24
     assert out["deviation_mwh_after"] <= out["deviation_mwh_before"]
