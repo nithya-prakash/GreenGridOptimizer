@@ -139,6 +139,9 @@ CI runs lint, the Docker build and tests, a check that no `.env`/data/`.git` is 
 
 Persistence blend for the first hours, a direct wind model, more seasons of data, a live ENTSO-E test. Context: German grid operators spent EUR 2.77 billion on congestion management in 2024 ([Clean Energy Wire](https://www.cleanenergywire.org/news/germanys-needs-and-costs-grid-management-down-2024-network-agency)).
 
-## License
+## License and data sources
 
-MIT, see [LICENSE](LICENSE).
+Code: MIT, see [LICENSE](LICENSE). The data keeps its own licences:
+
+- **Generation data:** Bundesnetzagentur | [SMARD.de](https://www.smard.de), CC BY 4.0. The files in `bi/` contain data derived from it.
+- **Weather data:** [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. Its free API is for [non-commercial use only](https://open-meteo.com/en/terms).
