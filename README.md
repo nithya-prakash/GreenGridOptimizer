@@ -26,9 +26,27 @@ MAE in MW by lead time: model ± std across folds / persistence / seasonal naive
 - **At 1h, onshore wind loses to persistence** (1342 vs 1192 MW) and offshore only ties it (316 vs 328).
 - Single holdout week, 1h ahead (MLflow, MAE MW, onshore / offshore / solar): XGBoost 1021 / 314 / 1137 vs Prophet with regressors 3209 / 1241 / 2252. XGBoost is served. Not comparable with the table above.
 
+**Zero-shot Chronos-2 vs XGBoost on the same 86 runs** (`src/evaluation/foundation.py`, `models/foundation_results.json`). [Chronos-2](https://huggingface.co/amazon/chronos-2) (Amazon, 120M parameters, Apache-2.0) forecasts every run without any training on this data, once from the target's history alone and once with the 13 weather columns as covariates: their history plus the same lead-matched forecasts XGBoost gets. A statsmodels Holt-Winters model (24 h season, refit per run) is the classical baseline. The script rebuilds the runs from the stored folds and stops unless its persistence MAE equals the table above to the last digit; it did. XGBoost is not re-run.
+
+MAE in MW, each cell: XGBoost / Chronos-2 with weather / Chronos-2 history only / Holt-Winters. Bold is best.
+
+| Lead time | wind_onshore | wind_offshore | solar |
+|---|---|---|---|
+| 1h | 1342 / **732** / 810 / 1148 | 316 / 306 / **305** / 332 | 1056 / **682** / 718 / 702 |
+| 2–6h | 2959 / **1862** / 2822 / 3472 | 592 / **563** / 714 / 778 | 1326 / **1103** / 1772 / 2160 |
+| 7–24h | 3966 / **2280** / 5968 / 6741 | 794 / **738** / 1175 / 1361 | 1359 / **1202** / 2671 / 3468 |
+| 25–48h | 3783 / **2283** / 8108 / 9857 | 857 / **848** / 1319 / 1427 | 1568 / **1408** / 2870 / 3810 |
+| 49–72h | 4093 / **2743** / 8359 / 10628 | **863** / 908 / 1347 / 1491 | 1618 / **1546** / 2683 / 3664 |
+
+- **Chronos-2 with weather is lower than the tuned XGBoost in 14 of 15 cells.** Onshore wind: 33–45% lower at every lead (25–48h: 2,283 vs 3,783 MW, ± 381 vs ± 559 across folds), which also removes XGBoost's 1h loss to persistence. Solar: 35% lower at 1h, 4–17% from 2h. Offshore: within ± 7%, inside the fold spread, so a tie.
+- **Without weather, Chronos-2 beats persistence and seasonal naive at every lead, and Holt-Winters everywhere except solar at 1h** (718 vs 702 MW). It loses to XGBoost from 7h for onshore wind and from 2h for offshore and solar: the weather forecasts carry the long-lead skill.
+- **Holt-Winters** is close to persistence for wind (wind has little daily rhythm); for solar it beats XGBoost at 1h (702 vs 1056 MW).
+- **Checked for leakage:** each run's context ends at its origin hour, and the future weather is the lead-matched forecast (both covered by tests); Chronos-2's weights were published in October 2025, before this data (May to September 2026).
+- **Limits:** one run of 86 forecasts from four late-summer weeks. XGBoost's per-run errors are not stored, so there is no paired significance test. XGBoost stays the served model; serving Chronos-2 is untried, and so is the newer Chronos-3. Cost: 5.5 min on an M4 CPU for the 258 forecasts with weather, 1 min without.
+
 | Check | Result |
 |---|---|
-| Tests | 86 pass, `ruff check .` clean |
+| Tests | 92 pass, `ruff check .` clean |
 | Load test (20 users, 60 s, local, M4) | 1234 requests, **0 errors**, 20.9 req/s, median 9 ms, p95 150 ms, p99 330 ms; first uncached `/forecast` up to 4.4 s |
 | Kubernetes manifests | `kubeconform` valid (6 resources); **never applied to a cluster** |
 | Live ENTSO-E, live Claude chat | **not tested** (no keys) |
@@ -71,7 +89,7 @@ flowchart LR
 - **Battery dispatch**: `/forecast/dispatch?power_mw=...&capacity_mwh=...` schedules a battery to firm the forecast total toward its mean, as a linear program (`src/optimization/dispatch.py`, `scipy.optimize.linprog`, energy-neutral, with round-trip losses). It firms the *forecast*, not price arbitrage; real gains depend on forecast error.
 - **Chat**: answers questions grounded in the forecast, actuals and SHAP data on screen.
 
-Stack: FastAPI, Streamlit, XGBoost, Prophet, SHAP, MLflow, Docker Compose.
+Stack: FastAPI, Streamlit, XGBoost, Prophet, statsmodels, Chronos-2 (evaluation only), SHAP, MLflow, Docker Compose.
 
 ## Usage
 
@@ -83,6 +101,7 @@ curl localhost:8000/historical?limit=168    # also: /backtest /metrics /model/in
 curl -X POST localhost:8000/chat -H "X-API-Key: $API_AUTH_TOKEN" -H 'content-type: application/json' -d '{"message": "Why is solar low tomorrow?"}'
 python -m src.jobs.refresh --once           # ingest, features, train, as the updater does
 python -m src.evaluation.backtest           # optional, about 5 min
+pip install -r requirements-foundation.txt && python -m src.evaluation.foundation   # Chronos-2 vs XGBoost, about 7 min, downloads 477 MB
 ```
 
 API docs at http://localhost:8000/docs. **Power BI / Tableau**: `python -m scripts.export_bi` writes five star-schema CSVs to `bi/` (about 260 KB); schema, relationships and measures in [docs/powerbi.md](docs/powerbi.md). No `.pbix` included.
@@ -102,6 +121,7 @@ pip install locust && API_AUTH_TOKEN=... locust -f loadtest/locustfile.py --host
 | Feature | Status |
 |---|---|
 | SMARD + Open-Meteo ingestion, recursive wind and direct solar forecasting, SHAP, conformal intervals, battery dispatch LP, updater service | implemented, tested, backtested |
+| Chronos-2 and Holt-Winters comparison | implemented, tested, run once on the backtest's 86 runs; evaluation only, not served |
 | MLflow tracking | implemented (metrics and parameters only) |
 | BI export | implemented, tested; no `.pbix` |
 | Kubernetes manifests | validated with `kubeconform` only; **not applied to a cluster** |
@@ -112,7 +132,8 @@ pip install locust && API_AUTH_TOKEN=... locust -f loadtest/locustfile.py --host
 ## Limitations
 
 - About 4 months of data and 4 folds: wide error bars, no full seasonal cycle.
-- At 1h, onshore wind does not beat persistence. A persistence blend is untried, as is a direct wind model.
+- At 1h, XGBoost's onshore wind does not beat persistence (Chronos-2 does, but is not served). A persistence blend is untried, as is a direct wind model.
+- Chronos-2 runs on the CPU only here: on macOS the Apple-GPU backend crashed, and torch must load before XGBoost or the process crashes (two OpenMP runtimes), which `foundation.py` handles.
 - Lead-matched weather is matched to the day, not the exact model run; weather sites are hand-weighted, not capacity-weighted.
 - Prophet metrics in MLflow are single-holdout and not comparable with the walk-forward table.
 - Read endpoints are public by design (rate limited per IP). Use a TLS proxy before exposing the stack, and keep MLflow private (unauthenticated).
@@ -121,7 +142,7 @@ pip install locust && API_AUTH_TOKEN=... locust -f loadtest/locustfile.py --host
 
 ```
 src/  ingestion, features, models, evaluation, explainability, api, jobs   frontend/  Streamlit
-configs/  pipeline.yaml    models/  backtest results   bi/  CSV export   docs/  powerbi.md, GIF
+configs/  pipeline.yaml    models/  backtest and Chronos-2 results   bi/  CSV export   docs/  powerbi.md, GIF
 k8s/  manifests            loadtest/  Locust           locks/  hash-pinned lockfiles   tests/  scripts/
 ```
 
@@ -137,7 +158,7 @@ CI runs lint, the Docker build and tests, a check that no `.env`/data/`.git` is 
 
 ## Roadmap
 
-Persistence blend for the first hours, a direct wind model, more seasons of data, a live ENTSO-E test. Context: German grid operators spent EUR 2.77 billion on congestion management in 2024 ([Clean Energy Wire](https://www.cleanenergywire.org/news/germanys-needs-and-costs-grid-management-down-2024-network-agency)).
+Serving Chronos-2 with weather (it beat XGBoost in the backtest) or a blend of both, a persistence blend for the first hours, a direct wind model, more seasons of data, a live ENTSO-E test. Context: German grid operators spent EUR 2.77 billion on congestion management in 2024 ([Clean Energy Wire](https://www.cleanenergywire.org/news/germanys-needs-and-costs-grid-management-down-2024-network-agency)).
 
 ## License and data sources
 

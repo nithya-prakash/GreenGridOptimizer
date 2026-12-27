@@ -41,6 +41,18 @@ def _forecast_origins(test_index: pd.DatetimeIndex, raw_end: pd.Timestamp, step:
     return [ts for ts in test_index[::step] if ts + timedelta(hours=horizon) <= raw_end]
 
 
+def _fold_origins(test_index: pd.DatetimeIndex, raw_end: pd.Timestamp, previous_runs: pd.DataFrame | None,
+                  step: int, horizon: int):
+    """The forecast runs evaluated in one fold: origins every `step` hours with a full
+    horizon of actuals and, when lead-day weather exists, complete weather for days 1-3.
+    Shared with src/evaluation/foundation.py so every model is scored on the same runs."""
+    origins = _forecast_origins(test_index, raw_end, step, horizon)
+    if previous_runs is not None:
+        origins = [o for o in origins
+                   if previous_runs.reindex(pd.date_range(o + timedelta(hours=24), periods=horizon - 23, freq="h")).notna().all().all()]
+    return origins
+
+
 def lead_matched_weather(raw: pd.DataFrame, previous_runs: pd.DataFrame, origin: pd.Timestamp,
                          horizon: int) -> pd.DataFrame:
     """Future weather as it was forecast *at the origin*: lead L hours comes from the
@@ -153,10 +165,7 @@ def run_backtest(n_folds: int = settings.BACKTEST_FOLDS, test_size: int = settin
         last_train_target = train_df.index.max() + timedelta(hours=1)
         solar_direct = train_solar_direct(raw.loc[:last_train_target], last_train_target, horizon)
 
-        origins = _forecast_origins(test_df.index, raw.index.max(), origin_step, horizon)
-        if previous_runs is not None:
-            origins = [o for o in origins
-                       if previous_runs.reindex(pd.date_range(o + timedelta(hours=24), periods=horizon - 23, freq="h")).notna().all().all()]
+        origins = _fold_origins(test_df.index, raw.index.max(), previous_runs, origin_step, horizon)
         for origin in origins:
             history = raw.loc[:origin].tail(settings.FORECAST_HISTORY_HOURS)
             future = (lead_matched_weather(raw, previous_runs, origin, horizon) if previous_runs is not None
