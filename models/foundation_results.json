@@ -1,0 +1,256 @@
+{
+  "runs": 86,
+  "model": "amazon/chronos-2",
+  "device": "cpu",
+  "models": {
+    "holt_winters": {
+      "wind_onshore": {
+        "1h": {
+          "MAE_mean": 1148.306176767331,
+          "MAE_std_across_folds": 283.0049373384814,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 3472.277754240457,
+          "MAE_std_across_folds": 661.628552885028,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 6741.12239293868,
+          "MAE_std_across_folds": 1833.7728167055639,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 9856.574722306075,
+          "MAE_std_across_folds": 3274.460938656893,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 10627.94032013487,
+          "MAE_std_across_folds": 2632.8538045569235,
+          "n_errors": 2064
+        }
+      },
+      "wind_offshore": {
+        "1h": {
+          "MAE_mean": 331.5786625041286,
+          "MAE_std_across_folds": 44.33546960168241,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 777.8767526443817,
+          "MAE_std_across_folds": 136.6680813212786,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 1360.6126564505566,
+          "MAE_std_across_folds": 174.3652321043006,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 1426.5392368776127,
+          "MAE_std_across_folds": 356.6633080631,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 1491.380400477419,
+          "MAE_std_across_folds": 262.5961058074719,
+          "n_errors": 2064
+        }
+      },
+      "solar": {
+        "1h": {
+          "MAE_mean": 701.7678071314795,
+          "MAE_std_across_folds": 71.63994364880715,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 2160.3525648309887,
+          "MAE_std_across_folds": 253.7984597100836,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 3467.8843159299972,
+          "MAE_std_across_folds": 652.4666843803415,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 3809.5707026687533,
+          "MAE_std_across_folds": 440.7443539994209,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 3664.038861813058,
+          "MAE_std_across_folds": 348.31923283986345,
+          "n_errors": 2064
+        }
+      }
+    },
+    "chronos2": {
+      "wind_onshore": {
+        "1h": {
+          "MAE_mean": 810.2753542877907,
+          "MAE_std_across_folds": 184.35416921361343,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 2822.2887701217296,
+          "MAE_std_across_folds": 475.7978147632809,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 5967.674922089491,
+          "MAE_std_across_folds": 1289.3765375096884,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 8108.3009852020505,
+          "MAE_std_across_folds": 1865.8615348991032,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 8359.395928709044,
+          "MAE_std_across_folds": 1402.6470850886715,
+          "n_errors": 2064
+        }
+      },
+      "wind_offshore": {
+        "1h": {
+          "MAE_mean": 304.8469267237464,
+          "MAE_std_across_folds": 27.570823886141362,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 714.0699653774527,
+          "MAE_std_across_folds": 138.37608870809822,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 1174.973206560002,
+          "MAE_std_across_folds": 106.079072717039,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 1318.909509371972,
+          "MAE_std_across_folds": 265.76248732202214,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 1347.079386795399,
+          "MAE_std_across_folds": 222.2142996350444,
+          "n_errors": 2064
+        }
+      },
+      "solar": {
+        "1h": {
+          "MAE_mean": 717.8431894985465,
+          "MAE_std_across_folds": 29.118418215362773,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 1771.9577094840115,
+          "MAE_std_across_folds": 276.35588878897164,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 2670.9581360273337,
+          "MAE_std_across_folds": 591.7998125912043,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 2870.117569154251,
+          "MAE_std_across_folds": 556.0803604874473,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 2682.6480418407828,
+          "MAE_std_across_folds": 602.9318727366244,
+          "n_errors": 2064
+        }
+      }
+    },
+    "chronos2_weather": {
+      "wind_onshore": {
+        "1h": {
+          "MAE_mean": 732.4651532976018,
+          "MAE_std_across_folds": 139.89345813303703,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 1861.9653490188955,
+          "MAE_std_across_folds": 331.6742615653442,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 2279.55893500434,
+          "MAE_std_across_folds": 580.1817627856977,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 2282.664343924116,
+          "MAE_std_across_folds": 380.6985332096847,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 2742.605073942436,
+          "MAE_std_across_folds": 447.7289740394772,
+          "n_errors": 2064
+        }
+      },
+      "wind_offshore": {
+        "1h": {
+          "MAE_mean": 305.92509141079216,
+          "MAE_std_across_folds": 39.47484083687605,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 563.2011721361737,
+          "MAE_std_across_folds": 132.9727124095355,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 737.9887632447867,
+          "MAE_std_across_folds": 205.93981224681656,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 847.6578306969932,
+          "MAE_std_across_folds": 180.05878073518207,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 907.8136974813772,
+          "MAE_std_across_folds": 240.82948101715715,
+          "n_errors": 2064
+        }
+      },
+      "solar": {
+        "1h": {
+          "MAE_mean": 682.0258630087209,
+          "MAE_std_across_folds": 100.45444751391854,
+          "n_errors": 86
+        },
+        "2-6h": {
+          "MAE_mean": 1102.5021463481103,
+          "MAE_std_across_folds": 225.1516236635109,
+          "n_errors": 430
+        },
+        "7-24h": {
+          "MAE_mean": 1202.1193228788154,
+          "MAE_std_across_folds": 312.3829876992904,
+          "n_errors": 1548
+        },
+        "25-48h": {
+          "MAE_mean": 1407.6746023346655,
+          "MAE_std_across_folds": 135.30006949174103,
+          "n_errors": 2064
+        },
+        "49-72h": {
+          "MAE_mean": 1546.125874723686,
+          "MAE_std_across_folds": 153.98558209063344,
+          "n_errors": 2064
+        }
+      }
+    }
+  }
+}
