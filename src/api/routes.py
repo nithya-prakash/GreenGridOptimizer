@@ -13,8 +13,7 @@ from src.api.schemas import ForecastResponse, ModelInfoResponse, ExplanationResp
 from src.api.security import require_api_token, chat_rate_limit, forecast_rate_limit, read_rate_limit
 from src.utils.config import settings
 from src.features.feature_engineering import GENERATION_COLUMNS
-from src.ingestion.weather_client import WeatherClient
-from src.models.recursive import recursive_forecast, GAP_FLAG_COLUMNS
+from src.models.serving import ForecastUnavailable, forecast_from_dataset
 from src.evaluation.intervals import halfwidth_for_lead
 from src.optimization.dispatch import Battery, optimize_dispatch
 
@@ -118,32 +117,10 @@ def data_status():
     }
 
 def _compute_full_forecast(models: Dict[str, Any], solar_direct: Any, master_path) -> pd.DataFrame:
-    df = pd.read_parquet(master_path)
-    raw_cols = [c for c in GENERATION_COLUMNS + WeatherClient.WEATHER_COLUMNS + GAP_FLAG_COLUMNS if c in df.columns]
-    history = df[raw_cols].dropna(subset=GENERATION_COLUMNS).tail(settings.FORECAST_HISTORY_HOURS).copy()
-    history.index = pd.to_datetime(history.index)
-    if history.empty:
-        raise HTTPException(status_code=503, detail="Not enough historical data to build a forecast")
-
-    horizon = settings.MAX_FORECAST_HOURS_AHEAD
-    last_known_ts = history.index.max()
-
-    # Every step needs the forecast weather for the hour it predicts (the *_next_1h features).
-    forecast_start = last_known_ts + timedelta(hours=1)
-    forecast_end = last_known_ts + timedelta(hours=horizon)
-    weather_future = WeatherClient().fetch_forecast(forecast_start.date(), forecast_end.date())
-    if weather_future is None or weather_future.empty:
-        raise HTTPException(status_code=503, detail="Could not fetch weather forecast from Open-Meteo")
-
-    expected_hours = pd.date_range(forecast_start, forecast_end, freq="h", tz="UTC")
-    missing = expected_hours.difference(weather_future.dropna().index)
-    if len(missing) > 0:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Weather forecast does not cover the forecast window ({len(missing)} hour(s) missing). "
-                   "Historical data may be stale — check the refresh job."
-        )
-    return recursive_forecast(models, history, weather_future, horizon, solar_direct_model=solar_direct)
+    try:
+        return forecast_from_dataset(models, solar_direct, master_path)
+    except ForecastUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
 
 @router.get("/forecast", response_model=List[ForecastResponse], dependencies=[Depends(forecast_rate_limit)])

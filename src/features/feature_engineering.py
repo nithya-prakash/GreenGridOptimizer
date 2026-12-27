@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import holidays
 from src.utils.logger import log
@@ -100,6 +101,21 @@ def create_features(df: pd.DataFrame) -> pd.DataFrame:
     log.info(f"Feature engineering completed. Final shape: {df.shape}")
     return df
 
+def check_targets(features_df: pd.DataFrame) -> None:
+    """Leakage check: each target_<x> must be the *next* hour's <x> (wherever the next row
+    is one hour later) and must not be the same hour's value. A correlation threshold
+    can't separate that from smooth weather: in winter, onshore wind's correlation with
+    the next hour is above 0.99 on correctly built targets."""
+    idx = pd.to_datetime(features_df.index)
+    consecutive = (idx[1:] - idx[:-1]) == pd.Timedelta(hours=1)
+    for col in GENERATION_COLUMNS:
+        target = features_df[f"target_{col}"].to_numpy()
+        current = features_df[col].to_numpy()
+        assert np.allclose(target[:-1][consecutive], current[1:][consecutive]), \
+            f"Leakage check: target_{col} is not the next hour's {col}"
+        assert not np.allclose(target, current), f"Leakage check: target_{col} equals the same hour's {col}"
+
+
 def run_feature_engineering():
     input_path = settings.PROCESSED_DATA_DIR / "master_dataset.parquet"
     output_path = settings.PROCESSED_DATA_DIR / "features.parquet"
@@ -110,21 +126,17 @@ def run_feature_engineering():
         
     df = pd.read_parquet(input_path)
     features_df = create_features(df)
-    
-    # Save the full feature matrix
+
+    # Validate before saving, so a failed check never replaces the last good features file
+    assert not features_df['target_wind_onshore'].isna().any(), "Target contains NaNs!"
+    assert not features_df['wind_onshore_lag_1'].isna().any(), "Lag features contain NaNs!"
+    check_targets(features_df)
+    corr = features_df[['wind_onshore', 'target_wind_onshore']].corr().iloc[0, 1]
+    log.info(f"Targets are next-hour values; wind_onshore correlation of t with t+1: {corr:.3f}")
+
     from src.ingestion.pipeline import atomic_to_parquet  # local import: avoids a cycle at import time
     atomic_to_parquet(features_df, output_path)
     log.info(f"Saved engineered features to {output_path}")
-    
-    # Validation
-    assert not features_df['target_wind_onshore'].isna().any(), "Target contains NaNs!"
-    assert not features_df['wind_onshore_lag_1'].isna().any(), "Lag features contain NaNs!"
-    
-    # Check leakage (target should not be perfectly correlated with current time's generation)
-    log.info("Leakage check (correlation of t with t+1):")
-    corr = features_df[['wind_onshore', 'target_wind_onshore']].corr().iloc[0, 1]
-    log.info(f"wind_onshore correlation: {corr:.3f}")
-    assert corr < 0.99, "Potential data leakage detected!"
 
 if __name__ == "__main__":
     run_feature_engineering()

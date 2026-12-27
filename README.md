@@ -4,9 +4,11 @@ Hourly forecasts of German wind (onshore, offshore) and solar generation, 1 to 7
 
 [![CI](https://github.com/nithya-prakash/GreenGridOptimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/GreenGridOptimizer/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![License MIT](https://img.shields.io/badge/license-MIT-green)
 
+**Daily forecast page:** [nithya-prakash.github.io/GreenGridOptimizer](https://nithya-prakash.github.io/GreenGridOptimizer/), rebuilt every morning by a scheduled GitHub Actions run (fresh SMARD and Open-Meteo data, retrain, 72 h forecast). Every forecast is kept and scored against persistence and seasonal naive once SMARD publishes the real numbers; the page shows how many days in a row it has updated.
+
 ![Dashboard: changing the forecast horizon recomputes the 1-72h forecast](docs/dashboard.gif)
 
-*Local instance, recorded 2026-10-09. The yellow banner is the staleness warning: the local data ends 2026-09-26 and was not refreshed for the recording.*
+*Local instance. The yellow banner is the staleness warning: the local data ends 2026-09-26 and was not refreshed for the recording.*
 
 ## Results
 
@@ -46,7 +48,7 @@ MAE in MW, each cell: XGBoost / Chronos-2 with weather / Chronos-2 history only 
 
 | Check | Result |
 |---|---|
-| Tests | 92 pass, `ruff check .` clean |
+| Tests | 100 pass, `ruff check .` clean |
 | Load test (20 users, 60 s, local, M4) | 1234 requests, **0 errors**, 20.9 req/s, median 9 ms, p95 150 ms, p99 330 ms; first uncached `/forecast` up to 4.4 s |
 | Kubernetes manifests | `kubeconform` valid (6 resources); **never applied to a cluster** |
 | Live ENTSO-E, live Claude chat | **not tested** (no keys) |
@@ -89,7 +91,7 @@ flowchart LR
 - **Battery dispatch**: `/forecast/dispatch?power_mw=...&capacity_mwh=...` schedules a battery to firm the forecast total toward its mean, as a linear program (`src/optimization/dispatch.py`, `scipy.optimize.linprog`, energy-neutral, with round-trip losses). It firms the *forecast*, not price arbitrage; real gains depend on forecast error.
 - **Chat**: answers questions grounded in the forecast, actuals and SHAP data on screen.
 
-Stack: FastAPI, Streamlit, XGBoost, Prophet, statsmodels, Chronos-2 (evaluation only), SHAP, MLflow, Docker Compose.
+Stack: FastAPI, Streamlit, XGBoost, Prophet, statsmodels, Chronos-2 (evaluation only), SHAP, MLflow, Docker Compose, GitHub Actions (daily schedule) and GitHub Pages.
 
 ## Usage
 
@@ -100,6 +102,7 @@ curl "localhost:8000/forecast/dispatch?power_mw=500&capacity_mwh=1000"
 curl localhost:8000/historical?limit=168    # also: /backtest /metrics /model/info /data/status
 curl -X POST localhost:8000/chat -H "X-API-Key: $API_AUTH_TOKEN" -H 'content-type: application/json' -d '{"message": "Why is solar low tomorrow?"}'
 python -m src.jobs.refresh --once           # ingest, features, train, as the updater does
+python -m src.jobs.daily_page               # the daily page: refresh, train, forecast, score; writes site/
 python -m src.evaluation.backtest           # optional, about 5 min
 pip install -r requirements-foundation.txt && python -m src.evaluation.foundation   # Chronos-2 vs XGBoost, about 7 min, downloads 477 MB
 ```
@@ -109,6 +112,7 @@ API docs at http://localhost:8000/docs. **Power BI / Tableau**: `python -m scrip
 ## Evaluation method
 
 - **Two data bugs the evaluation surfaced, both fixed.** (1) Until 2026-09-26 the SMARD client used wrong filter IDs: "onshore" was photovoltaics, "offshore" hard coal, "solar" pumped storage. (2) Open-Meteo labels radiation by the end of the hour, SMARD by the start, so the join was one hour off; fixing it raised 1h solar MAE from about 840 to 1060 MW and improved every other lead.
+- **A third bug, found by the daily page:** the feature step's leakage check required the correlation of onshore wind with the next hour to stay below 0.99. December's smooth wind reaches 0.994 on correctly built targets, so every refresh on winter data crashed, the `updater` service included. It now checks the real risk instead: each target must equal the next hour's value and must not be the same hour's (`check_targets`, with tests), and the features file is only replaced after the checks pass.
 - **Load test** (`loadtest/locustfile.py`): mixed read traffic, 20 users, 60 s, one uvicorn process on an M4, `API_AUTH_TOKEN` set so the rate limiter is not measured. Median / p95 ms: `/forecast` 7 / 110, `/forecast/explain` 73 / 210, `/historical` 12 / 78. `/forecast` p99 (2.0 s) is the first uncached computation, which calls Open-Meteo. Not a capacity number.
 - The first run found a real bug: concurrent requests saw a half-filled model dict and `/forecast` returned 500. Fixed in `src/api/routes.py` with a regression test; the numbers above are after the fix.
 
@@ -121,13 +125,14 @@ pip install locust && API_AUTH_TOKEN=... locust -f loadtest/locustfile.py --host
 | Feature | Status |
 |---|---|
 | SMARD + Open-Meteo ingestion, recursive wind and direct solar forecasting, SHAP, conformal intervals, battery dispatch LP, updater service | implemented, tested, backtested |
+| Daily forecast page (`src/jobs/daily_page.py`, `.github/workflows/daily-page.yml`) | implemented, tested, run once locally from a clean copy (about 2 min); the page shows its own run history |
 | Chronos-2 and Holt-Winters comparison | implemented, tested, run once on the backtest's 86 runs; evaluation only, not served |
 | MLflow tracking | implemented (metrics and parameters only) |
 | BI export | implemented, tested; no `.pbix` |
 | Kubernetes manifests | validated with `kubeconform` only; **not applied to a cluster** |
 | ENTSO-E client | parsing tested on a fixture; **never run with a live key** |
 | Claude chat | auth, limits and request handling tested; **never run against the live API** |
-| Hosted deployment | **none** |
+| Hosted deployment | the static daily page only (GitHub Pages); **the API and dashboard are not hosted** |
 
 ## Limitations
 
@@ -136,13 +141,14 @@ pip install locust && API_AUTH_TOKEN=... locust -f loadtest/locustfile.py --host
 - Chronos-2 runs on the CPU only here: on macOS the Apple-GPU backend crashed, and torch must load before XGBoost or the process crashes (two OpenMP runtimes), which `foundation.py` handles.
 - Lead-matched weather is matched to the day, not the exact model run; weather sites are hand-weighted, not capacity-weighted.
 - Prophet metrics in MLflow are single-holdout and not comparable with the walk-forward table.
+- Daily page: SMARD publishes about 1.5 days late, so forecasts start at the last published hour and are scored about two days later; one day's error says little. GitHub may start scheduled runs late and pauses them after 60 days without repository activity. The history lives in the published `history.json` (nothing is committed daily), with each run's copy kept as a 90-day workflow artifact; a failed read of the page stops the run rather than starting an empty history. The offshore forecast flattens out after a few hours, and the solar interval stays wide at night (the intervals come from backtest errors per lead time, not per hour of day).
 - Read endpoints are public by design (rate limited per IP). Use a TLS proxy before exposing the stack, and keep MLflow private (unauthenticated).
 
 ## Repository layout
 
 ```
 src/  ingestion, features, models, evaluation, explainability, api, jobs   frontend/  Streamlit
-configs/  pipeline.yaml    models/  backtest and Chronos-2 results   bi/  CSV export   docs/  powerbi.md, GIF
+configs/  pipeline.yaml    models/  backtest and Chronos-2 results   bi/  CSV export   docs/  powerbi.md, GIF, daily/ (page template)
 k8s/  manifests            loadtest/  Locust           locks/  hash-pinned lockfiles   tests/  scripts/
 ```
 

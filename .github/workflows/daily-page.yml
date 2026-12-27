@@ -1,0 +1,52 @@
+name: Daily forecast page
+
+# Every morning: fresh SMARD and Open-Meteo data, retrain, forecast 72 h, score earlier
+# forecasts, publish to GitHub Pages. Nothing is committed; the history lives in the
+# published history.json (src/jobs/daily_page.py), with a 90-day artifact as a backup.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the pinned runtime packages
+        run: pip install --require-hashes -r locks/runtime-x86_64.txt
+      - name: Refresh, train, forecast and score
+        run: python -m src.jobs.daily_page
+      - name: Back up the history
+        uses: actions/upload-artifact@v4
+        with:
+          name: history-${{ github.run_id }}
+          path: site/history.json
+          retention-days: 90
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -23,7 +23,7 @@ def test_forecast_fetches_weather_for_every_predicted_hour(synthetic_history, mo
     def fetch(self, start_date, end_date):
         calls.append((start_date, end_date))
         return routes.synthetic_future[WeatherClient.WEATHER_COLUMNS]
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", fetch)
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", fetch)
 
     results = routes.get_forecast(hours_ahead=1)
 
@@ -34,7 +34,7 @@ def test_forecast_fetches_weather_for_every_predicted_hour(synthetic_history, mo
 
 def test_forecast_multi_step_is_real_recursive_forecast(synthetic_history, monkeypatch):
     routes = synthetic_history
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future))
 
     results = routes.get_forecast(hours_ahead=24)
 
@@ -67,7 +67,7 @@ def test_forecast_rejects_unsupported_region(synthetic_history):
 
 def test_forecast_missing_weather_raises_503(synthetic_history, monkeypatch):
     routes = synthetic_history
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", lambda self, start_date, end_date: None)
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", lambda self, start_date, end_date: None)
 
     with pytest.raises(HTTPException) as exc_info:
         routes.get_forecast(hours_ahead=5)
@@ -76,7 +76,7 @@ def test_forecast_missing_weather_raises_503(synthetic_history, monkeypatch):
 
 def test_forecast_partial_weather_coverage_raises_503(synthetic_history, monkeypatch):
     routes = synthetic_history
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future.iloc[:10]))
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", _weather_from(routes.synthetic_future.iloc[:10]))
 
     with pytest.raises(HTTPException) as exc_info:
         routes.get_forecast(hours_ahead=24)
@@ -190,7 +190,7 @@ def test_forecast_is_cached_and_sliced_for_smaller_horizons(synthetic_history, m
     def fetch(self, start_date, end_date):
         calls.append(1)
         return routes.synthetic_future[WeatherClient.WEATHER_COLUMNS]
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", fetch)
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", fetch)
 
     full = routes.get_forecast(hours_ahead=72)
     short = routes.get_forecast(hours_ahead=6)
@@ -206,7 +206,7 @@ def test_forecast_cache_is_invalidated_when_data_changes(synthetic_history, monk
     def fetch(self, start_date, end_date):
         calls.append(1)
         return routes.synthetic_future[WeatherClient.WEATHER_COLUMNS]
-    monkeypatch.setattr(routes.WeatherClient, "fetch_forecast", fetch)
+    monkeypatch.setattr(WeatherClient, "fetch_forecast", fetch)
 
     routes.get_forecast(hours_ahead=24)
     master = settings.PROCESSED_DATA_DIR / "master_dataset.parquet"
