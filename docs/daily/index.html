@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GreenGridOptimizer: daily German wind and solar forecast</title>
+<style>
+  :root { --surface-1: #ffffff; --card: #f6f7f9; --line: #d9dce1; --grid: #eceef1; --text-primary: #191919; --text-secondary: #666666;
+          --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --warn: #9a6700; --accent: #0b57d0; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --surface-1: #191919; --card: #222326; --line: #3a3c40; --grid: #2a2b2e; --text-primary: #efefef; --text-secondary: #9c9c9c;
+            --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --warn: #d4a72c; --accent: #8ab4f8; }
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text-primary); background: var(--surface-1) }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px }
+  h1 { font-size: 26px; margin: 0 0 6px }
+  h2 { font-size: 17px; margin: 26px 0 8px }
+  h3 { font-size: 15px; margin: 0 0 4px }
+  p { margin: 6px 0 }
+  a { color: var(--accent) }
+  .muted { color: var(--text-secondary) }
+  .note { background: var(--card); border-left: 3px solid var(--warn); padding: 8px 12px; margin: 14px 0; font-size: 14px }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 16px 0 }
+  .stat { background: var(--card); border-radius: 8px; padding: 12px 14px }
+  .stat b { display: block; font-size: 24px }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--text-secondary); margin: 6px 0 10px }
+  .legend span::before { content: ""; display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; background: var(--c) }
+  .legend .band::before { height: 10px; opacity: .25 }
+  .charts { display: grid; gap: 14px }
+  .chart { position: relative; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 4px }
+  svg { display: block; width: 100%; height: auto; overflow: visible }
+  svg text { fill: var(--text-secondary); font-size: 11px }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line); border-radius: 6px;
+         padding: 6px 8px; font-size: 12.5px; box-shadow: 0 2px 8px #0002; display: none; white-space: nowrap; z-index: 2 }
+  .tip i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px }
+  table { border-collapse: collapse; font-size: 13.5px; width: 100% }
+  th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left }
+  th { background: var(--card); font-weight: 600 }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums }
+  .wrap { overflow-x: auto }
+  details { margin: 10px 0 }
+  footer { margin-top: 30px; font-size: 13px }
+</style>
+</head>
+<body>
+<main>
+  <h1>GreenGridOptimizer: daily forecast</h1>
+  <p>Hourly German wind (onshore, offshore) and solar generation for the next 72 hours, rebuilt every morning by a scheduled GitHub Actions run
+    that downloads fresh data, retrains and forecasts. Every forecast is kept and scored once the real numbers are published.
+    <a href="https://github.com/nithya-prakash/GreenGridOptimizer">Code and method</a>.</p>
+  <div class="note">SMARD publishes generation about a day and a half late, so each forecast starts at the last published hour, and part of the
+    72 hours may already be in the past when it is made (the model still hasn't seen them). Scores appear about two days later.
+    Persistence repeats the last known value; seasonal naive repeats the same hour on the last full day. A model that doesn't beat both isn't adding value.</div>
+
+  <div class="stats" id="stats"></div>
+
+  <h2>Latest forecast</h2>
+  <div class="legend">
+    <span style="--c: var(--series-1)">Actual generation (SMARD)</span>
+    <span style="--c: var(--series-2)">Latest forecast</span>
+    <span class="band" style="--c: var(--series-2)" id="bandlabel">Interval</span>
+    <span style="--c: var(--series-3)">Earlier forecasts (first 24 h of each day's run)</span>
+  </div>
+  <div class="charts" id="charts"></div>
+  <details><summary>The latest forecast as a table</summary><div class="wrap" id="latesttable"></div></details>
+
+  <h2>Track record</h2>
+  <p class="muted" id="trackintro"></p>
+  <div class="wrap" id="track"></div>
+
+  <h2>Daily runs</h2>
+  <div class="wrap" id="runs"></div>
+
+  <footer class="muted">Generation data: <a href="https://www.smard.de">SMARD</a>, Bundesnetzagentur, CC BY 4.0. Weather:
+    <a href="https://open-meteo.com">Open-Meteo</a>, CC BY 4.0. <a href="history.json">All forecasts and scores (JSON)</a>.</footer>
+</main>
+<script>
+const NAMES = { wind_onshore: "Onshore wind", wind_offshore: "Offshore wind", solar: "Solar" };
+const TARGETS = Object.keys(NAMES);
+const HOUR = 3600e3;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const gw = mw => mw == null ? "–" : (mw / 1000).toFixed(1) + " GW";
+const fmtTime = t => new Date(t).toISOString().slice(5, 16).replace("T", " ") + " UTC";
+const fmtDay = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const fmtClock = t => new Date(t).toISOString().slice(11, 16) + " UTC";
+const series = (start, values) => values.map((v, i) => [Date.parse(start) + i * HOUR, v]);
+
+fetch("history.json").then(r => r.json()).then(h => {
+  const latest = h.forecasts[h.forecasts.length - 1];
+  const fcStart = Date.parse(latest.origin) + HOUR;
+  const scoredN = h.summary["1-24"] ? h.summary["1-24"].n : 0;
+  document.getElementById("stats").innerHTML = [
+    [h.streak_days, `day${h.streak_days === 1 ? "" : "s"} in a row updated on its own`],
+    [fmtDay(h.updated_at), `last run, at ${fmtClock(h.updated_at)}`],
+    [fmtDay(h.data_through), `newest hour SMARD has published, ${fmtClock(h.data_through)}`],
+    [`${scoredN} of ${h.forecasts.length}`, "forecasts scored so far"],
+  ].map(([b, t]) => `<div class="stat"><b>${esc(b)}</b>${esc(t)}</div>`).join("");
+  if (h.intervals) document.getElementById("bandlabel").textContent = `${Math.round(h.intervals.confidence * 100)}% interval (backtest errors)`;
+  else document.getElementById("bandlabel").remove();
+
+  const charts = document.getElementById("charts");
+  for (const t of TARGETS) {
+    const actual = series(h.recent_actuals.start, h.recent_actuals[t]);
+    const forecast = series(new Date(fcStart).toISOString(), latest[t]);
+    const band = h.intervals ? forecast.map(([x, v], i) => h.intervals[t][i] == null ? null : [x, Math.max(0, v - h.intervals[t][i]), v + h.intervals[t][i]]).filter(Boolean) : [];
+    const earlier = h.forecasts.slice(0, -1).map(f => series(new Date(Date.parse(f.origin) + HOUR).toISOString(), f[t].slice(0, 24)));
+    charts.insertAdjacentHTML("beforeend", `<div class="chart"><h3>${NAMES[t]}</h3><div class="tip"></div></div>`);
+    drawChart(charts.lastElementChild, { actual, forecast, band, earlier });
+  }
+
+  const rows = latest[TARGETS[0]].map((_, i) => `<tr><td>${fmtTime(fcStart + i * HOUR)}</td><td class="num">${i + 1}</td>` +
+    TARGETS.map(t => `<td class="num">${gw(latest[t][i])}</td>`).join("") + "</tr>").join("");
+  document.getElementById("latesttable").innerHTML = `<table><tr><th>Hour</th><th class="num">Hours ahead</th>${TARGETS.map(t => `<th class="num">${NAMES[t]}</th>`).join("")}</tr>${rows}</table>`;
+
+  const buckets = Object.keys(h.summary);
+  document.getElementById("trackintro").textContent = buckets.length
+    ? "Mean absolute error of each forecast, averaged over every forecast scored so far (lower is better; the lowest in each row is bold). One day says little: wait for the count to grow."
+    : "No forecast has been scored yet: the first scores appear about two days after the first run.";
+  if (buckets.length) {
+    const body = buckets.flatMap(b => TARGETS.map(t => {
+      const s = h.summary[b][t], best = Math.min(s.model, s.persistence, s.seasonal_naive);
+      const cell = v => `<td class="num">${v === best ? `<b>${gw(v)}</b>` : gw(v)}</td>`;
+      return `<tr><td>${NAMES[t]}</td><td>${b} h ahead</td><td class="num">${h.summary[b].n}</td>${cell(s.model)}${cell(s.persistence)}${cell(s.seasonal_naive)}</tr>`;
+    })).join("");
+    document.getElementById("track").innerHTML = `<table><tr><th>Source</th><th>Hours ahead</th><th class="num">Forecasts</th><th class="num">Model</th><th class="num">Persistence</th><th class="num">Seasonal naive</th></tr>${body}</table>`;
+  }
+
+  const runRows = h.runs.slice().reverse().slice(0, 30).map(r => {
+    const f = h.forecasts.find(x => x.date === r.date);
+    const s = f && f.score && f.score.buckets["1-24"];
+    return `<tr><td>${esc(r.date)}</td><td>${fmtClock(r.issued_at)}</td><td>${fmtTime(r.origin)}</td><td>${s ? TARGETS.map(t => `${NAMES[t].split(" ")[0]} ${gw(s[t].model)}`).join(" · ") : '<span class="muted">waiting for SMARD</span>'}</td></tr>`;
+  }).join("");
+  document.getElementById("runs").innerHTML = `<table><tr><th>Day</th><th>Ran at</th><th>Data through</th><th>Error, hours 1–24 (model)</th></tr>${runRows}</table>`;
+});
+
+function drawChart(box, d) {
+  const W = 1120, H = 230, L = 44, R = 92, T = 8, B = 22;
+  const xs = [...d.actual, ...d.forecast].map(p => p[0]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const ys = [...d.actual, ...d.forecast, ...d.earlier.flat()].map(p => p[1]).concat(d.band.map(b => b[2])).filter(v => v != null);
+  const yMax = Math.max(...ys) * 1.05 || 1;
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = v => T + (1 - v / yMax) * (H - T - B);
+  const path = pts => { let s = "", pen = false; for (const [x, v] of pts) { if (v == null || x < x0) { pen = false; continue; } s += `${pen ? "L" : "M"}${X(x).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; } return s; };
+  let g = "";
+  const step = Math.pow(10, Math.floor(Math.log10(yMax / 1000 / 3))) * 1000;
+  const tick = [1, 2, 5].map(m => m * step).find(s => yMax / s <= 5) || step * 10;
+  for (let v = 0; v <= yMax; v += tick) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v / 1000} GW</text>`;
+  for (let t = Math.ceil(x0 / 864e5) * 864e5; t <= x1; t += 864e5) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/><text x="${X(t) + 3}" y="${H - 6}">${new Date(t).toISOString().slice(5, 10)}</text>`;
+  const fx = X(d.forecast[0][0]);
+  g += `<line x1="${fx}" x2="${fx}" y1="${T}" y2="${H - B}" stroke="var(--text-secondary)" stroke-dasharray="3 3"/><text x="${fx + 4}" y="${T + 10}">forecast starts</text>`;
+  if (d.band.length) g += `<path d="M${d.band.map(b => `${X(b[0])},${Y(b[2])}`).join("L")}L${d.band.slice().reverse().map(b => `${X(b[0])},${Y(b[1])}`).join("L")}Z" fill="var(--series-2)" opacity=".18"/>`;
+  for (const e of d.earlier) g += `<path d="${path(e)}" fill="none" stroke="var(--series-3)" stroke-width="2" stroke-linejoin="round"/>`;
+  g += `<path d="${path(d.actual)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>`;
+  g += `<path d="${path(d.forecast)}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linejoin="round"/>`;
+  const lastActual = d.actual.filter(p => p[1] != null).pop(), lastFc = d.forecast[d.forecast.length - 1];
+  const labels = [[lastFc, "Forecast"], ...(lastActual ? [[lastActual, "Actual"]] : [])];
+  if (labels.length === 2 && Math.abs(Y(labels[0][0][1]) - Y(labels[1][0][1])) < 14 && X(labels[1][0][0]) > W - R - 60) labels[1][0] = [labels[1][0][0], labels[1][0][1] - 14 * yMax / (H - T - B)];
+  for (const [[x, v], name] of labels) g += `<text x="${Math.min(X(x) + 6, W - R + 6)}" y="${Y(v) + 4}" style="fill:var(--text-primary)">${name}</text>`;
+  g += `<line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--text-secondary)" visibility="hidden"/><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
+  box.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Actual and forecast generation">${g}</svg>`);
+
+  const svg = box.querySelector("svg"), tip = box.querySelector(".tip"), cross = svg.querySelector(".cross");
+  const at = (pts, x) => { const p = pts.find(q => Math.abs(q[0] - x) < HOUR / 2); return p ? p[1] : null; };
+  svg.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * W;
+    if (sx < L || sx > W - R) { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); return; }
+    const x = Math.round((x0 + (sx - L) / (W - L - R) * (x1 - x0)) / HOUR) * HOUR;
+    const vals = [["series-1", "Actual", at(d.actual, x)], ["series-2", "Forecast", at(d.forecast, x)]];
+    const e = d.earlier.map(s => at(s, x)).find(v => v != null);
+    if (e != null) vals.push(["series-3", "Earlier forecast", e]);
+    const shown = vals.filter(v => v[2] != null);
+    if (!shown.length) { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); return; }
+    cross.setAttribute("x1", X(x)); cross.setAttribute("x2", X(x)); cross.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${fmtTime(x)}</b><br>` + shown.map(([c, n, v]) => `<i style="background:var(--${c})"></i>${n}: ${gw(v)}`).join("<br>");
+    tip.style.display = "block";
+    const px = (ev.clientX - box.getBoundingClientRect().left);
+    tip.style.left = Math.min(px + 14, box.clientWidth - tip.offsetWidth - 4) + "px"; tip.style.top = "34px";
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+}
+</script>
+</body>
+</html>

@@ -169,3 +169,6 @@ mlruns/
 !mlruns/.gitkeep
 models/production/*
 !models/production/.gitkeep
+
+# Daily forecast page, built by src/jobs/daily_page.py
+site/
